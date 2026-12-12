@@ -127,6 +127,9 @@ def publish_cover_cmds(client, device, actions):
     """Публикует команды cover с паузой между ними: контроллеру HitePro
     нужен зазор при переключении направления, иначе привод тормозит."""
     prefix = CONFIG["hitepro_device_prefix"]
+    # Сначала гасим текущее направление (val=0), потом включаем новое:
+    # обратный порядок контроллер считает конфликтом и блокирует привод.
+    actions = [a for a in actions if a[1] == 0] + [a for a in actions if a[1] != 0]
     total = len(actions)
     for i, (suffix, val) in enumerate(actions):
         if i > 0:

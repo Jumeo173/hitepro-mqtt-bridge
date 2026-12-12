@@ -208,10 +208,6 @@ def publish_initial_states(client: mqtt.Client):
 
 startup_sync = None
 
-    global startup_sync
-    if startup_sync is None:
-        startup_sync = StartupSync(publish_initial_states)
-    startup_sync.kick(client)
 def on_connect(client, userdata, flags, reason_code, properties=None):
     _LOGGER.info("MQTT подключён, rc=%s", reason_code)
     client.subscribe(f"{CONFIG['hitepro_device_prefix']}/#")
@@ -223,6 +219,10 @@ def on_connect(client, userdata, flags, reason_code, properties=None):
                         publish_initial_states(client)),
         daemon=True,
     ).start()
+    global startup_sync
+    if startup_sync is None:
+        startup_sync = StartupSync(publish_initial_states)
+    startup_sync.kick(client)
 
 
 def on_message(client, userdata, msg):

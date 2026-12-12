@@ -318,6 +318,7 @@ def on_message(client, userdata, msg):
                     start_stop_timer(client, device["control_id"])
             return
 
+        STATE[control_id] = payload
         ha_val = to_ha(device, payload)
         client.publish(
             f"{base}/state/{control_id}",

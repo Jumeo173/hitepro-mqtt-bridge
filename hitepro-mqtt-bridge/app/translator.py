@@ -5,7 +5,11 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def to_ha(device: dict, payload: str) -> str:
-    """HitePro -> HA. Возвращает payload для hitepro/state/<id>."""
+    """HitePro -> HA. Возвращает payload для hitepro/state/<id>.
+
+    Строки состояний cover (opening/closing/open/closed/stopped)
+    проходят насквозь без изменений.
+    """
     payload = str(payload).strip()
     dev_type = device.get("type")
 
@@ -23,6 +27,11 @@ def to_hitepro(device: dict, payload: str):
     HA -> HitePro.
     Возвращает список (topic_suffix, payload) для публикации.
     topic_suffix добавляется к /devices/hite-pro/controls/<id>
+
+    Команды cover (OPEN/CLOSE/STOP) обрабатываются в main.py напрямую:
+    стоп — это публикация "0" в активный канал /on, отдельного
+    stop-канала у Relay-Drive нет. Здесь cover-команды молча
+    не транслируются, чтобы не публиковать несуществующие топики.
     """
     payload = str(payload).strip().upper()
     dev_type = device.get("type")
@@ -32,35 +41,20 @@ def to_hitepro(device: dict, payload: str):
         return [("", value)]
 
     if dev_type == "cover":
-        open_id = device["open_id"]
-        close_id = device["close_id"]
-        if payload == "OPEN":
-            return [(open_id, "1"), (close_id, "0")]
-        if payload == "CLOSE":
-            return [(open_id, "0"), (close_id, "1")]
-        if payload == "STOP":
-            return [(open_id, "0"), (close_id, "0")]
+        # Команды cover перехватываются в main.py до вызова транслятора.
+        return []
 
     _LOGGER.warning("Неизвестная команда %s для типа %s", payload, dev_type)
     return []
 
 
-def cover_state_from_parts(open_val: str, close_val: str) -> str:
-    """Определяет состояние cover по двум топикам реле."""
-    o = str(open_val).strip()
-    c = str(close_val).strip()
-    if o == "1" and c == "0":
-        return "opening"
-    if o == "0" and c == "1":
-        return "closing"
-    return "stopped"
-
-
 def cover_state_on_startup(open_val: str, close_val: str) -> str:
-    """Начальное состояние при старте моста.
+    """Начальное состояние при старте моста (fallback, когда в кеше
+    STATE ещё нет статуса <control_id>__ha).
 
-    HitePro не обнуляет реле после остановки, поэтому если реле
-    держит 1 — предполагаем, что движение уже завершилось.
+    HitePro не обнуляет реле после доезда до концевика (проверено
+    логами MQTT), поэтому если реле держит 1 — предполагаем, что
+    движение уже завершилось, а не идёт.
     """
     o = str(open_val).strip()
     c = str(close_val).strip()

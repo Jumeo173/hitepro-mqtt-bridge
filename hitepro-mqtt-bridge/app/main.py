@@ -129,7 +129,9 @@ def publish_cover_cmds(client, device, actions):
     prefix = CONFIG["hitepro_device_prefix"]
     # Сначала гасим текущее направление (val=0), потом включаем новое:
     # обратный порядок контроллер считает конфликтом и блокирует привод.
-    actions = [a for a in actions if a[1] == 0] + [a for a in actions if a[1] != 0]
+    def _is_off(v):
+        return str(v).strip() in ("0", "0.0", "off", "false", "")
+    actions = [a for a in actions if _is_off(a[1])] + [a for a in actions if not _is_off(a[1])]
     total = len(actions)
     for i, (suffix, val) in enumerate(actions):
         if i > 0:

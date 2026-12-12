@@ -61,6 +61,8 @@ COVER_TIMERS: dict = {}
 COVER_DIRECTIONS = {}
 COVER_CMD_LOCK: dict = {}  # control_id -> timestamp отправки команды
 COVER_TRAVEL_TIME = CONFIG.get("cover_travel_time", 190)
+# Пауза между двумя командами смены направления (open/close), сек
+COVER_CMD_DELAY = float(os.environ.get("COVER_CMD_DELAY", "1.5"))
 
 
 # ── Cover timer helpers ──────────────────────────────────────────
@@ -117,6 +119,22 @@ def cancel_cover_timer(control_id):
     if timer:
         timer.cancel()
         _LOGGER.info("Cover %s: timer cancelled", control_id)
+
+
+# ── Cover command publishing (direction change needs a gap) ──────
+
+def publish_cover_cmds(client, device, actions):
+    """Публикует команды cover с паузой между ними: контроллеру HitePro
+    нужен зазор при переключении направления, иначе привод тормозит."""
+    prefix = CONFIG["hitepro_device_prefix"]
+    total = len(actions)
+    for i, (suffix, val) in enumerate(actions):
+        if i > 0:
+            time.sleep(COVER_CMD_DELAY)
+        target = f"{prefix}/{suffix}/on"
+        STATE[suffix] = str(val)
+        client.publish(target, val)
+        _LOGGER.info("-> HitePro: %s = %s (delayed %d/%d)", target, val, i + 1, total)
 
 
 # ── Device loading ───────────────────────────────────────────────
@@ -333,6 +351,15 @@ def on_message(client, userdata, msg):
                     return
 
         actions = to_hitepro(device, payload)
+        if device["type"] == "cover" and len(actions) > 1:
+            # Пара команд (смена направления) - публикуем в отдельном потоке
+            # с паузой COVER_CMD_DELAY между ними.
+            threading.Thread(
+                target=publish_cover_cmds,
+                args=(client, device, actions),
+                daemon=True,
+            ).start()
+            return
         for suffix, val in actions:
             if device["type"] == "cover":
                 target = f"{prefix}/{suffix}/on"

@@ -28,10 +28,9 @@ def to_hitepro(device: dict, payload: str):
     Возвращает список (topic_suffix, payload) для публикации.
     topic_suffix добавляется к /devices/hite-pro/controls/<id>
 
-    Команды cover (OPEN/CLOSE/STOP) обрабатываются в main.py напрямую:
-    стоп — это публикация "0" в активный канал /on, отдельного
-    stop-канала у Relay-Drive нет. Здесь cover-команды молча
-    не транслируются, чтобы не публиковать несуществующие топики.
+    Команды cover (OPEN/CLOSE/STOP): статусная машина и таймеры живут
+    в main.py, публикация команд реле — здесь. STOP — это "0" в оба
+    канала /on, отдельного stop-канала у Relay-Drive нет.
     """
     payload = str(payload).strip().upper()
     dev_type = device.get("type")
@@ -41,7 +40,14 @@ def to_hitepro(device: dict, payload: str):
         return [("", value)]
 
     if dev_type == "cover":
-        # Команды cover перехватываются в main.py до вызова транслятора.
+        open_id = device["open_id"]
+        close_id = device["close_id"]
+        if payload == "OPEN":
+            return [(open_id, "1"), (close_id, "0")]
+        if payload == "CLOSE":
+            return [(open_id, "0"), (close_id, "1")]
+        if payload == "STOP":
+            return [(open_id, "0"), (close_id, "0")]
         return []
 
     _LOGGER.warning("Неизвестная команда %s для типа %s", payload, dev_type)

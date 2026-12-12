@@ -337,23 +337,40 @@ def on_message(client, userdata, msg):
         cmd = str(payload).strip().upper()
         _LOGGER.info("--> CMD %s: %s", control_id, cmd)
 
-        if device["type"] == "cover":
+        if device["type"] == "cover" and cmd in ("OPEN", "CLOSE", "STOP"):
+            open_id = device["open_id"]
+            close_id = device["close_id"]
+            actions = []
             if cmd == "OPEN":
-                COVER_CMD_LOCK[control_id] = time.time()
-                publish_cover_state(client, control_id, "opening")
-                start_cover_timer(client, control_id, "opening")
+                # Всегда полная пара: гасим противоположное направление,
+                # затем включаем нужное. После STOP (оба реле выключены)
+                # это даёт старт в любую сторону без конфликта.
+                actions = [(close_id, 0), (open_id, 1)]
             elif cmd == "CLOSE":
-                COVER_CMD_LOCK[control_id] = time.time()
-                publish_cover_state(client, control_id, "closing")
-                start_cover_timer(client, control_id, "closing")
-            elif cmd == "STOP":
+                actions = [(open_id, 0), (close_id, 1)]
+            else:  # STOP
                 cur_dir = COVER_DIRECTIONS.get(control_id, "stopped")
-                if cur_dir in ("opening", "closing"):
-                    COVER_CMD_LOCK[control_id] = time.time()
-                    start_stop_timer(client, control_id)
-                else:
+                if cur_dir not in ("opening", "closing"):
                     _LOGGER.info("Cover %s: STOP ignored (not moving, state=%s)", control_id, cur_dir)
-                    return
+                else:
+                    actions = [(open_id, 0), (close_id, 0)]
+            if actions:
+                COVER_CMD_LOCK[control_id] = time.time()
+                if cmd == "OPEN":
+                    publish_cover_state(client, control_id, "opening")
+                    start_cover_timer(client, control_id, "opening")
+                elif cmd == "CLOSE":
+                    publish_cover_state(client, control_id, "closing")
+                    start_cover_timer(client, control_id, "closing")
+                else:
+                    start_stop_timer(client, control_id)
+                # Публикуем в отдельном потоке с паузой COVER_CMD_DELAY.
+                threading.Thread(
+                    target=publish_cover_cmds,
+                    args=(client, device, actions),
+                    daemon=True,
+                ).start()
+            return
 
         actions = to_hitepro(device, payload)
         if device["type"] == "cover" and len(actions) > 1:
